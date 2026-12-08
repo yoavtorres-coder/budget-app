@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>התקציב שלי</title>
+  <meta name="description" content="מעקב הכנסות והוצאות חודשי – אישי ומשק בית">
+  <meta name="theme-color" content="#F5F7FB">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="התקציב שלי">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    // מחיל את מצב התצוגה לפני הציור הראשון כדי שלא יהיה הבהוב
+    document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light';
+  </script>
+</head>
+<body>
+  <div id="app"><div class="boot">טוען…</div></div>
+  <div id="sheet-root"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
