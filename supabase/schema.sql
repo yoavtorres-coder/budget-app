@@ -134,5 +134,12 @@ revoke execute on function public.join_wallet(text) from public, anon;
 grant execute on function public.create_shared_wallet(text) to authenticated;
 grant execute on function public.join_wallet(text) to authenticated;
 
+-- ---------- הרשאות טבלה למשתמשים מחוברים (RLS מגביל לאילו שורות) ----------
+grant usage on schema public to authenticated;
+grant select on public.wallets, public.wallet_members to authenticated;
+grant update (name) on public.wallets to authenticated;
+grant select, insert, update, delete on public.categories, public.transactions to authenticated;
+grant execute on function public.is_member(uuid) to authenticated;
+
 -- ---------- עדכונים בזמן אמת (סנכרון בין מכשירים ובין בני הזוג) ----------
 alter publication supabase_realtime add table public.transactions, public.categories;
