@@ -96,7 +96,9 @@ async function createCloudStore() {
     onAuthChange(cb) { sb.auth.onAuthStateChange((_event, session) => cb(session?.user ?? null)); },
     async signIn(email, password) { must(await sb.auth.signInWithPassword({ email, password })); },
     async signUp(email, password) {
-      const data = must(await sb.auth.signUp({ email, password }));
+      // הקישור במייל האישור יחזיר בדיוק לכתובת שממנה נרשמו (GitHub Pages או מחשב מקומי)
+      const emailRedirectTo = location.origin + location.pathname;
+      const data = must(await sb.auth.signUp({ email, password, options: { emailRedirectTo } }));
       return data.session ? 'signed-in' : 'confirm-email';
     },
     async signOut() { await sb.auth.signOut(); },

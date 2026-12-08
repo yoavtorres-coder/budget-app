@@ -1,6 +1,6 @@
 // Service worker: שומר את קבצי האפליקציה כדי שתיפתח מהר ותעבוד גם בלי קליטה.
 // אחרי כל שינוי בקבצים – להעלות את מספר הגרסה כדי שהמשתמשים יקבלו את העדכון.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `budget-${VERSION}`;
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
