@@ -134,6 +134,16 @@ revoke execute on function public.join_wallet(text) from public, anon;
 grant execute on function public.create_shared_wallet(text) to authenticated;
 grant execute on function public.join_wallet(text) to authenticated;
 
+-- ---------- מי חבר בארנק (כדי להציג מי הוסיף כל תנועה). רק חבר בארנק יכול לראות ----------
+create or replace function public.wallet_members_info(w uuid)
+returns table (user_id uuid, email text) language sql stable security definer set search_path = public as $$
+  select m.user_id, u.email::text
+  from public.wallet_members m join auth.users u on u.id = m.user_id
+  where m.wallet_id = w and public.is_member(w);
+$$;
+revoke execute on function public.wallet_members_info(uuid) from public, anon;
+grant execute on function public.wallet_members_info(uuid) to authenticated;
+
 -- ---------- הרשאות טבלה למשתמשים מחוברים (RLS מגביל לאילו שורות) ----------
 grant usage on schema public to authenticated;
 grant select on public.wallets, public.wallet_members to authenticated;

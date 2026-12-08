@@ -81,6 +81,14 @@ const state = {
   txs: [], // 6 החודשים האחרונים עד החודש המוצג
   filterKind: 'all',
   filterCat: null,
+  members: [], // [{user_id, email}] – רק בארנק משותף
+};
+
+const memberName = (userId) => {
+  if (!userId) return '';
+  if (userId === state.user?.id) return 'אני';
+  const m = state.members.find((x) => x.user_id === userId);
+  return m ? m.email.split('@')[0] : '';
 };
 
 const NO_CAT = { id: 'none', name: 'ללא קטגוריה', icon: '❔', color: '#A0A7B8' };
@@ -115,12 +123,15 @@ function budgetRows() {
 async function loadWalletData() {
   const from = monthStart(addMonths(state.month, -5));
   const to = monthEnd(state.month);
-  const [cats, txs] = await Promise.all([
+  const isShared = wallet()?.type === 'shared';
+  const [cats, txs, members] = await Promise.all([
     store.listCategories(state.walletId),
     store.listTransactions(state.walletId, from, to),
+    isShared ? store.listMembers(state.walletId).catch(() => []) : [],
   ]);
   state.categories = cats;
   state.txs = txs;
+  state.members = members;
 }
 async function refresh() {
   try { await loadWalletData(); } catch (e) { toast(errText(e)); }
@@ -177,6 +188,7 @@ function render() {
       </div>
       <button class="icon-btn" data-action="theme" aria-label="מצב בהיר / כהה">${icon(isDark ? 'sun' : 'moon')}</button>
     </header>
+    ${syncBanner()}
     ${state.view === 'settings' ? '' : `
     <div class="month-nav">
       <button data-action="month" data-d="-1" aria-label="חודש קודם">${icon('prev')}</button>
@@ -192,13 +204,27 @@ function render() {
   window.scrollTo(0, scrollY);
 }
 
+function syncBanner() {
+  const pending = store.pendingCount();
+  if (!navigator.onLine) {
+    return `<div class="sync-banner off">📴 אין חיבור לאינטרנט – אפשר להמשיך להוסיף, הכול יעלה לבד כשהחיבור יחזור${pending ? ` (ממתינות: ${pending})` : ''}</div>`;
+  }
+  return pending ? `<div class="sync-banner">⏳ מסנכרן… (ממתינות: ${pending})</div>` : '';
+}
+
 const empty = (emoji, title, text = '') =>
   `<div class="empty"><div class="e-icon">${emoji}</div><b>${title}</b>${text ? `<span class="small">${text}</span>` : ''}</div>`;
 
 function txRow(t) {
   const c = catById(t.category_id);
   const m = METHODS.find((x) => x.id === t.method);
-  const sub = [t.note && esc(t.note), m && m.label].filter(Boolean).join(' · ');
+  const who = wallet()?.type === 'shared' ? memberName(t.created_by) : '';
+  const sub = [
+    t._pending && '⏳ ממתין לסנכרון',
+    t.note && esc(t.note),
+    m && m.label,
+    who && `👤 ${esc(who)}`,
+  ].filter(Boolean).join(' · ');
   return `<li class="tx" data-action="edit" data-id="${t.id}">
     <span class="tx-icon" style="background:${c.color}26">${c.icon}</span>
     <span class="tx-main"><b>${esc(c.name)}</b>${sub ? `<small>${sub}</small>` : ''}</span>
@@ -396,13 +422,16 @@ function viewSettings() {
     <section class="card">
       <h2>חשבון</h2>
       ${cloud
-        ? `<div class="set-row"><span class="grow">${esc(state.user.email)}</span><button class="btn soft" data-action="logout">התנתקות</button></div>`
+        ? `<div class="set-row"><span class="grow">${esc(state.user.email)}</span><button class="btn soft" data-action="logout">התנתקות</button></div>
+           <div class="set-row"><span class="grow">סיסמה</span><button class="btn soft" data-action="change-password">שינוי סיסמה</button></div>`
         : `<div class="notice">📱 <b>מצב מקומי</b> – הנתונים נשמרים רק בדפדפן הזה. כדי לסנכרן בין הטלפון למחשב ולשתף ארנק עם בן/בת הזוג, יש לחבר את האפליקציה ל-Supabase (הוראות בקובץ README.md).</div>`}
     </section>
 
     <section class="card">
       <h2>🏠 ארנק משק בית</h2>
       ${!cloud ? '<p class="small muted">שיתוף עם בן/בת הזוג יהיה זמין אחרי החיבור לענן. בינתיים ארנק משק הבית עובד במכשיר הזה.</p>' : `
+        ${w?.type === 'shared' && state.members.length ? `<div class="sub-title">חברים בארנק "${esc(w.name)}"</div>
+          <div class="member-list">${state.members.map((m) => `<span class="chip">👤 ${esc(memberName(m.user_id))}</span>`).join('')}</div>` : ''}
         ${shared.map((s) => `<p class="small muted" style="margin:0">שלחו לבן/בת הזוג את הקוד של "<b>${esc(s.name)}</b>". הם יזינו אותו כאן אחרי שיירשמו:</p>
           <div class="code-box"><b>${esc(s.invite_code)}</b><button class="btn soft" data-action="copy" data-text="${esc(s.invite_code)}">העתקה</button></div>`).join('')}
         ${shared.length ? '' : `<p class="small muted" style="margin:0">ארנק משותף לניהול הוצאות הבית יחד. כל אחד רואה ומוסיף, והארנק האישי נשאר פרטי.</p>
@@ -519,13 +548,13 @@ function openTxSheet(tx) {
     const date = $('#date', sheet).value || todayStr();
     const btn = $('#save', sheet); btn.disabled = true;
     try {
-      await store.saveTransaction({
+      const result = await store.saveTransaction({
         id: tx?.id, wallet_id: state.walletId, kind: d.kind, amount, category_id: d.category_id,
         date, note: $('#note', sheet).value.trim() || null, method: d.method,
       });
       localStorage.setItem(`lastCat-${state.walletId}-${d.kind}`, d.category_id);
       closeSheet();
-      toast(isEdit ? 'עודכן ✓' : 'נשמר ✓');
+      toast(result === 'queued' ? 'נשמר בטלפון ✓ יעלה כשיחזור החיבור' : isEdit ? 'עודכן ✓' : 'נשמר ✓');
       if (monthOf(date) !== state.month && monthOf(date) <= curMonth) state.month = monthOf(date);
       await refresh();
     } catch (e) { btn.disabled = false; err.textContent = errText(e); }
@@ -655,7 +684,12 @@ const ACTIONS = {
     try { await navigator.clipboard.writeText(el.dataset.text); toast('הקוד הועתק ✓'); }
     catch { toast(el.dataset.text); }
   },
-  logout: async () => { if (confirm('להתנתק?')) await store.signOut(); },
+  logout: async () => {
+    const n = store.pendingCount();
+    if (!confirm(n ? `יש ${n} פעולות שעוד לא עלו לענן. הן יעלו בכניסה הבאה. להתנתק?` : 'להתנתק?')) return;
+    await store.signOut();
+  },
+  'change-password': () => openPasswordSheet(),
   'create-shared': async () => {
     try {
       const w = await store.createSharedWallet('משק בית');
@@ -684,7 +718,25 @@ document.addEventListener('submit', async (e) => {
 });
 
 /* ================= מסך כניסה (מצב ענן) ================= */
-function renderAuth() {
+const AUTH_TEXT = {
+  in: { btn: 'כניסה', toggle: 'אין לך חשבון? להרשמה' },
+  up: { btn: 'הרשמה', toggle: 'כבר יש לך חשבון? לכניסה' },
+  reset: { btn: 'שליחת קישור לאיפוס', toggle: 'חזרה לכניסה' },
+};
+const authErrText = (ex) => {
+  const m = ex?.message || '';
+  if (/invalid login/i.test(m)) return 'אימייל או סיסמה שגויים';
+  if (/email not confirmed/i.test(m)) return 'צריך קודם לאשר את המייל – בדקו את תיבת הדואר';
+  if (/rate limit|too many/i.test(m)) return 'יותר מדי ניסיונות. נסו שוב בעוד כמה דקות';
+  if (/already registered/i.test(m)) return 'המייל הזה כבר רשום – אפשר להיכנס או לאפס סיסמה';
+  if (/same.*password|different from the old/i.test(m)) return 'הסיסמה החדשה חייבת להיות שונה מהקודמת';
+  if (/weak|at least/i.test(m)) return 'הסיסמה חלשה מדי – לפחות 6 תווים';
+  if (isOfflineErr(ex)) return 'אין חיבור לאינטרנט';
+  return errText(ex);
+};
+const isOfflineErr = (e) => !navigator.onLine || /fetch|network|load failed/i.test(e?.message || '');
+
+function renderAuth(notice = '') {
   let mode = 'in';
   $('#app').innerHTML = `
     <div class="auth"><div class="auth-card">
@@ -696,47 +748,115 @@ function renderAuth() {
         <input type="password" name="password" placeholder="סיסמה (6 תווים לפחות)" minlength="6" autocomplete="current-password" dir="ltr" required>
         <div class="err-msg" id="authErr"></div>
         <button class="btn primary block" id="authBtn">כניסה</button>
+        <button type="button" class="link" id="authForgot">שכחתי סיסמה</button>
         <button type="button" class="link" id="authToggle">אין לך חשבון? להרשמה</button>
       </form>
     </div></div>`;
-  const form = $('#authForm');
-  $('#authToggle').addEventListener('click', () => {
-    mode = mode === 'in' ? 'up' : 'in';
-    $('#authBtn').textContent = mode === 'in' ? 'כניסה' : 'הרשמה';
-    $('#authToggle').textContent = mode === 'in' ? 'אין לך חשבון? להרשמה' : 'כבר יש לך חשבון? לכניסה';
-    form.password.autocomplete = mode === 'in' ? 'current-password' : 'new-password';
-  });
+  const form = $('#authForm'), err = $('#authErr');
+  const say = (text, ok = false) => { err.style.color = ok ? 'var(--inc)' : ''; err.textContent = text; };
+  if (notice) say(notice);
+
+  const setMode = (m) => {
+    mode = m;
+    $('#authBtn').textContent = AUTH_TEXT[m].btn;
+    $('#authToggle').textContent = AUTH_TEXT[m].toggle;
+    $('#authForgot').hidden = m !== 'in';
+    form.password.hidden = m === 'reset';
+    form.password.required = m !== 'reset';
+    form.password.autocomplete = m === 'up' ? 'new-password' : 'current-password';
+    say('');
+  };
+  $('#authToggle').addEventListener('click', () => setMode(mode === 'in' ? 'up' : 'in'));
+  $('#authForgot').addEventListener('click', () => setMode('reset'));
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const err = $('#authErr'), btn = $('#authBtn');
-    err.textContent = ''; btn.disabled = true;
+    const btn = $('#authBtn'), email = form.email.value.trim();
+    say(''); btn.disabled = true;
     try {
-      if (mode === 'in') await store.signIn(form.email.value.trim(), form.password.value);
-      else if ((await store.signUp(form.email.value.trim(), form.password.value)) === 'confirm-email') {
-        err.style.color = 'var(--inc)';
-        err.textContent = 'נשלח אליך מייל לאישור. אחרי האישור אפשר להיכנס.';
+      if (mode === 'in') await store.signIn(email, form.password.value);
+      else if (mode === 'up') {
+        if ((await store.signUp(email, form.password.value)) === 'confirm-email') say('נשלח אליך מייל לאישור. אחרי האישור אפשר להיכנס.', true);
+      } else {
+        await store.resetPassword(email);
+        say('אם המייל רשום, נשלח אליו קישור לבחירת סיסמה חדשה. בדקו גם בספאם.', true);
       }
-    } catch (ex) {
-      err.style.color = '';
-      err.textContent = /invalid login/i.test(ex.message) ? 'אימייל או סיסמה שגויים' : errText(ex);
-    } finally { btn.disabled = false; }
+    } catch (ex) { say(authErrText(ex)); }
+    finally { btn.disabled = false; }
   });
+}
+
+/* ---------- בחירת סיסמה חדשה (אחרי קישור איפוס, או משינוי סיסמה בהגדרות) ---------- */
+const PASSWORD_FORM = `
+  <input type="password" name="p1" placeholder="סיסמה חדשה (6 תווים לפחות)" minlength="6" autocomplete="new-password" dir="ltr" required>
+  <input type="password" name="p2" placeholder="שוב את הסיסמה החדשה" minlength="6" autocomplete="new-password" dir="ltr" required>
+  <div class="err-msg" id="pwErr"></div>`;
+
+async function submitNewPassword(form, btn) {
+  const err = form.querySelector('#pwErr');
+  err.style.color = '';
+  if (form.p1.value !== form.p2.value) { err.textContent = 'הסיסמאות לא זהות'; return false; }
+  btn.disabled = true;
+  try { await store.updatePassword(form.p1.value); return true; }
+  catch (ex) { err.textContent = authErrText(ex); return false; }
+  finally { btn.disabled = false; }
+}
+
+function renderNewPassword() {
+  $('#app').innerHTML = `
+    <div class="auth"><div class="auth-card">
+      <img class="logo" src="icons/icon.svg" alt="">
+      <h1>בחירת סיסמה חדשה</h1>
+      <p class="muted">${esc(state.user?.email || '')}</p>
+      <form id="pwForm" class="card">${PASSWORD_FORM}<button class="btn primary block" id="pwBtn">שמירת הסיסמה</button></form>
+    </div></div>`;
+  $('#pwForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (await submitNewPassword(e.target, $('#pwBtn'))) { toast('הסיסמה עודכנה ✓'); start(); }
+  });
+}
+
+function openPasswordSheet() {
+  const sheet = openSheet(`<h3>שינוי סיסמה</h3>
+    <form id="pwForm" style="display:flex;flex-direction:column;gap:10px">${PASSWORD_FORM}
+      <div class="sheet-actions"><button class="btn primary" id="pwBtn">שמירה</button></div></form>`);
+  $('#pwForm', sheet).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (await submitNewPassword(e.target, $('#pwBtn', sheet))) { closeSheet(); toast('הסיסמה עודכנה ✓'); }
+  });
+  setTimeout(() => $('#pwForm', sheet).p1.focus(), 60);
 }
 
 /* ================= הפעלה ================= */
 async function boot() {
   $('meta[name="theme-color"]').content = document.documentElement.dataset.theme === 'dark' ? '#10131A' : '#F5F7FB';
   state.user = await store.getUser();
-  store.onAuthChange((user) => {
+  store.onAuthChange((user, event) => {
+    if (event === 'PASSWORD_RECOVERY') { state.user = user; return renderNewPassword(); }
     if ((user?.id ?? null) === (state.user?.id ?? null)) return;
     state.user = user;
     start();
   });
+  // סנכרון: כשפעולות שנשמרו בלי קליטה עולות לענן
+  store.onSync(({ synced, failed }) => {
+    if (synced) toast(synced === 1 ? 'פעולה אחת סונכרנה לענן ✓' : `${synced} פעולות סונכרנו לענן ✓`);
+    if (failed) toast(failed === 1 ? 'פעולה אחת לא נשמרה בענן' : `${failed} פעולות לא נשמרו בענן`);
+    refresh();
+  });
+  window.addEventListener('online', () => state.user && render());
+  window.addEventListener('offline', () => state.user && render());
+
+  if (store.recoveryMode && state.user) return renderNewPassword();
+  if (store.authError && !state.user) {
+    return renderAuth(/expired|invalid/i.test(store.authError)
+      ? 'הקישור פג תוקף או כבר נוצל. אפשר לבקש קישור חדש דרך "שכחתי סיסמה", או פשוט להיכנס.'
+      : store.authError);
+  }
   await start();
 }
 boot();
 
-// Service worker – מאפשר התקנה כאפליקציה ועבודה מהירה. לא נרשם בפיתוח מקומי כדי שלא יוצגו קבצים ישנים.
+// Service worker – מאפשר התקנה כאפליקציה ועבודה בלי קליטה. לא נרשם בפיתוח מקומי כדי שלא יוצגו קבצים ישנים.
 if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) {
   navigator.serviceWorker.register('sw.js');
 }
