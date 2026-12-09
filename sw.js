@@ -1,6 +1,6 @@
 // Service worker: שומר את קבצי האפליקציה כדי שתיפתח מהר ותעבוד גם בלי קליטה.
 // אחרי כל שינוי בקבצים – להעלות את מספר הגרסה כדי שהמשתמשים יקבלו את העדכון.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `budget-${VERSION}`;
 const LIB_CACHE = 'budget-lib-v1'; // ספריית Supabase מ-esm.sh (לא משתנה בין גרסאות שלנו)
 const FILES = [

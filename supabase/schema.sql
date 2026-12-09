@@ -153,3 +153,6 @@ grant execute on function public.is_member(uuid) to authenticated;
 
 -- ---------- עדכונים בזמן אמת (סנכרון בין מכשירים ובין בני הזוג) ----------
 alter publication supabase_realtime add table public.transactions, public.categories;
+
+-- ---------- עדכון: מי שילם על הוצאה בארנק משק הבית ----------
+alter table public.transactions add column if not exists paid_by text check (paid_by is null or char_length(paid_by) <= 30);

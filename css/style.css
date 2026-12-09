@@ -392,3 +392,20 @@ details.more[open] summary::before { content: "－ "; }
   font-weight: 600; transition: opacity .25s, transform .25s; max-width: 90vw; text-align: center;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- מי שילם (משק בית) ---------- */
+.split-bar { display: flex; height: 14px; border-radius: 99px; background: var(--track); overflow: hidden; margin: 6px 0 4px; }
+.split-bar > i { display: block; height: 100%; transition: width .5s; }
+.compare .c-name .dot { display: inline-block; margin-inline-end: 8px; vertical-align: -1px; }
+#payers button.on { background: var(--pc); }
+.payer-field[hidden] { display: none; }
+.payer-months { list-style: none; margin: 10px 0 0; padding: 0; }
+.payer-months li { display: flex; align-items: center; gap: 12px; padding: 8px 2px; }
+.payer-months li + li { border-top: 1px solid var(--line); }
+.payer-months li.cur .pm-label { color: var(--text); font-weight: 700; }
+.pm-label { width: 44px; flex: none; color: var(--muted); font-size: .88rem; }
+.pm-main { flex: 1; min-width: 0; }
+.pm-main .split-bar { height: 10px; margin: 0 0 4px; }
+.pm-vals { display: flex; justify-content: space-between; font-size: .82rem; color: var(--muted); }
+.pm-vals b { color: var(--text); }
+.payer-field { margin-bottom: 4px; }

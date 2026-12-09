@@ -33,3 +33,9 @@ export const METHODS = [
   { id: 'bit', label: 'bit', icon: '📲' },
   { id: 'transfer', label: 'העברה', icon: '🏦' },
 ];
+
+// מי שילם – מופיע רק בארנק משק הבית. הצבע משמש בכרטיס ההשוואה.
+export const PAYERS = [
+  { name: 'יואב', color: '#5B8DEF' },
+  { name: 'גיה', color: '#EF7EB0' },
+];

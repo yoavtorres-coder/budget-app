@@ -10,7 +10,7 @@ export const uid = () =>
         return (c === 'x' ? r : (r & 3) | 8).toString(16);
       });
 
-const TX_FIELDS = ['wallet_id', 'kind', 'amount', 'category_id', 'date', 'note', 'method'];
+const TX_FIELDS = ['wallet_id', 'kind', 'amount', 'category_id', 'date', 'note', 'method', 'paid_by'];
 const CAT_FIELDS = ['wallet_id', 'name', 'kind', 'icon', 'color', 'budget', 'sort'];
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => k in obj).map((k) => [k, obj[k]]));
 const byDateDesc = (a, b) => b.date.localeCompare(a.date) || (b.created_at || '').localeCompare(a.created_at || '');

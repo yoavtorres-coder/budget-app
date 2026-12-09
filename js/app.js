@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { METHODS, PALETTE, EMOJIS } from './categories.js';
+import { METHODS, PALETTE, EMOJIS, PAYERS } from './categories.js';
 import { donut, bars } from './charts.js';
 
 /* ================= עזרים ================= */
@@ -90,6 +90,39 @@ const memberName = (userId) => {
   const m = state.members.find((x) => x.user_id === userId);
   return m ? m.email.split('@')[0] : '';
 };
+
+/* ---------- מי שילם (רק בארנק משק הבית) ---------- */
+const isSharedWallet = () => wallet()?.type === 'shared';
+function payerSplit(txs) {
+  const sums = Object.fromEntries(PAYERS.map((p) => [p.name, 0]));
+  let none = 0;
+  for (const t of txs) {
+    if (t.kind !== 'expense') continue;
+    if (t.paid_by in sums) sums[t.paid_by] += +t.amount; else none += +t.amount;
+  }
+  return { sums, none, total: Object.values(sums).reduce((a, b) => a + b, 0) };
+}
+const splitBar = (sums, total) => `<div class="split-bar">${total
+  ? PAYERS.filter((p) => sums[p.name]).map((p) => `<i style="width:${(sums[p.name] / total) * 100}%;background:${p.color}"></i>`).join('')
+  : ''}</div>`;
+function payersCard(txs) {
+  const { sums, none, total } = payerSplit(txs);
+  if (!total && !none) return '';
+  const [a, b] = PAYERS;
+  const diff = (sums[a.name] - sums[b.name]) / 2; // כמה צריך לעבור כדי שכל אחד ישלם חצי
+  const settle = Math.abs(diff) < 1
+    ? '⚖️ מאוזן – כל אחד שילם בערך חצי'
+    : `⚖️ כדי להתחלק חצי-חצי: העברה של <b>${fmt(Math.abs(diff))}</b> מ${esc(diff > 0 ? b.name : a.name)} ל${esc(diff > 0 ? a.name : b.name)}`;
+  return `<section class="card">
+    <h2>👫 מי שילם החודש</h2>
+    ${splitBar(sums, total)}
+    <ul class="compare">${PAYERS.map((p) => `
+      <li><span class="c-name"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</span>
+        <span class="c-vals"><b>${fmt(sums[p.name])}</b>${total ? Math.round((sums[p.name] / total) * 100) : 0}% מההוצאות</span></li>`).join('')}</ul>
+    ${total ? `<div class="insight">${settle}</div>` : ''}
+    ${none ? `<p class="small muted">${fmt(none)} בהוצאות בלי סימון של מי שילם – לחצו על התנועה כדי לסמן</p>` : ''}
+  </section>`;
+}
 
 const NO_CAT = { id: 'none', name: 'ללא קטגוריה', icon: '❔', color: '#A0A7B8' };
 const catById = (id) => state.categories.find((c) => c.id === id) || NO_CAT;
@@ -218,11 +251,13 @@ const empty = (emoji, title, text = '') =>
 function txRow(t) {
   const c = catById(t.category_id);
   const m = METHODS.find((x) => x.id === t.method);
-  const who = wallet()?.type === 'shared' ? memberName(t.created_by) : '';
+  const shared = isSharedWallet();
+  const who = shared && !t.paid_by ? memberName(t.created_by) : '';
   const sub = [
     t._pending && '⏳ ממתין לסנכרון',
     t.note && esc(t.note),
     m && m.label,
+    shared && t.paid_by && `💳 שולם ע״י ${esc(t.paid_by)}`,
     who && `👤 ${esc(who)}`,
   ].filter(Boolean).join(' · ');
   return `<li class="tx" data-action="edit" data-id="${t.id}">
@@ -267,6 +302,7 @@ function viewHome() {
           ${alerts.map((r) => `<div class="alert-row">${r.cat.icon} ${esc(r.cat.name)}
             <span class="vals ${r.ratio >= 1 ? 'over' : 'warn'}">${Math.round(r.ratio * 100)}% מהתקציב</span></div>`).join('')}
         </section>` : ''}
+        ${isSharedWallet() ? payersCard(txs) : ''}
         <section class="card">
           <div class="card-head"><h2>תנועות אחרונות</h2>${txs.length ? '<button class="link" data-action="nav" data-view="list">לכל התנועות</button>' : ''}</div>
           ${txs.length ? `<ul class="tx-list">${txs.slice(0, 6).map(txRow).join('')}</ul>` : empty('📝', 'אין עדיין תנועות החודש')}
@@ -350,7 +386,22 @@ function viewCharts() {
     if (top && p > 0) insight += `<br><span class="small muted">העלייה הגדולה ביותר: ${top.cat.icon} ${esc(top.cat.name)} (+${fmt(top.now - top.before)})</span>`;
   }
 
+  const payersHistory = isSharedWallet() ? `
+    <section class="card">
+      <h2>👫 מי שילם – חצי שנה</h2>
+      <div class="bars-legend">${PAYERS.map((p) => `<span><i class="dot" style="background:${p.color}"></i>${esc(p.name)}</span>`).join('')}</div>
+      <ul class="payer-months">${months.slice().reverse().map((m) => {
+        const { sums, total } = payerSplit(monthTxs(m));
+        return `<li class="${m === state.month ? 'cur' : ''}">
+          <span class="pm-label">${monthLabel(m, { month: 'short' })}</span>
+          <div class="pm-main">${splitBar(sums, total)}
+            <div class="pm-vals">${PAYERS.map((p) => `<span>${esc(p.name)} <b>${fmt(sums[p.name])}</b></span>`).join('')}</div></div>
+        </li>`;
+      }).join('')}</ul>
+    </section>` : '';
+
   return `
+    ${payersHistory}
     <section class="card">
       <h2>הכנסות מול הוצאות – חצי שנה</h2>
       ${bars(data)}
@@ -485,7 +536,13 @@ function openTxSheet(tx) {
     date: state.month === curMonth ? todayStr() : monthStart(state.month),
     note: '',
     method: null,
+    paid_by: null,
   };
+  const shared = isSharedWallet();
+  if (shared && !isEdit) {
+    const last = localStorage.getItem(`lastPayer-${state.walletId}`);
+    d.paid_by = PAYERS.some((p) => p.name === last) ? last : null;
+  }
   const lastCat = (kind) => {
     const id = localStorage.getItem(`lastCat-${state.walletId}-${kind}`);
     return state.categories.some((c) => c.id === id) ? id : null;
@@ -498,6 +555,9 @@ function openTxSheet(tx) {
       <button type="button" data-k="expense">הוצאה</button><button type="button" data-k="income">הכנסה</button>
     </div>
     <label class="amount-field"><span>₪</span><input id="amt" inputmode="decimal" placeholder="0" autocomplete="off" value="${tx ? +tx.amount : ''}"></label>
+    ${shared ? `<div class="field payer-field" id="payer-wrap"><span>מי שילם?</span>
+      <div class="seg full" id="payers">${PAYERS.map((p) => `<button type="button" data-p="${esc(p.name)}" style="--pc:${p.color}">${esc(p.name)}</button>`).join('')}</div>
+    </div>` : ''}
     <div class="err-msg" id="err"></div>
     <div class="cat-grid" id="cats"></div>
     <details class="more" ${isEdit && (d.note || d.method || d.date !== todayStr()) ? 'open' : ''}>
@@ -521,15 +581,23 @@ function openTxSheet(tx) {
       : '<p class="small muted">אין קטגוריות מסוג זה – אפשר להוסיף בהגדרות.</p>';
   };
   const drawMethods = () => sheet.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === d.method));
-  drawKind(); drawCats(); drawMethods();
+  const drawPayers = () => {
+    const wrap = $('#payer-wrap', sheet);
+    if (!wrap) return;
+    wrap.hidden = d.kind !== 'expense';
+    wrap.querySelectorAll('[data-p]').forEach((b) => b.classList.toggle('on', b.dataset.p === d.paid_by));
+  };
+  drawKind(); drawCats(); drawMethods(); drawPayers();
 
   sheet.addEventListener('click', async (e) => {
     const k = e.target.closest('.kind button');
     if (k && k.dataset.k !== d.kind) {
       d.kind = k.dataset.k;
       d.category_id = isEdit ? null : lastCat(d.kind);
-      drawKind(); drawCats();
+      drawKind(); drawCats(); drawPayers();
     }
+    const p = e.target.closest('[data-p]');
+    if (p) { d.paid_by = p.dataset.p; drawPayers(); $('#err', sheet).textContent = ''; }
     const c = e.target.closest('[data-c]');
     if (c) { d.category_id = c.dataset.c; drawCats(); $('#err', sheet).textContent = ''; }
     const m = e.target.closest('[data-m]');
@@ -545,13 +613,19 @@ function openTxSheet(tx) {
       const g = $('#cats', sheet); g.classList.remove('shake'); void g.offsetWidth; g.classList.add('shake');
       return;
     }
+    if (shared && d.kind === 'expense' && !d.paid_by && !isEdit) {
+      err.textContent = 'נא לבחור מי שילם';
+      return;
+    }
     const date = $('#date', sheet).value || todayStr();
     const btn = $('#save', sheet); btn.disabled = true;
     try {
       const result = await store.saveTransaction({
         id: tx?.id, wallet_id: state.walletId, kind: d.kind, amount, category_id: d.category_id,
         date, note: $('#note', sheet).value.trim() || null, method: d.method,
+        ...(shared ? { paid_by: d.kind === 'expense' ? d.paid_by : null } : {}),
       });
+      if (shared && d.paid_by) localStorage.setItem(`lastPayer-${state.walletId}`, d.paid_by);
       localStorage.setItem(`lastCat-${state.walletId}-${d.kind}`, d.category_id);
       closeSheet();
       toast(result === 'queued' ? 'נשמר בטלפון ✓ יעלה כשיחזור החיבור' : isEdit ? 'עודכן ✓' : 'נשמר ✓');
@@ -647,10 +721,10 @@ async function exportCsv() {
   try {
     const txs = await store.listAllTransactions(state.walletId);
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['תאריך', 'סוג', 'קטגוריה', 'סכום', 'אמצעי תשלום', 'תיאור'].map(q).join(',')];
+    const lines = [['תאריך', 'סוג', 'קטגוריה', 'סכום', 'אמצעי תשלום', 'מי שילם', 'תיאור'].map(q).join(',')];
     for (const t of txs) {
       lines.push([t.date, t.kind === 'income' ? 'הכנסה' : 'הוצאה', catById(t.category_id).name, t.amount,
-        METHODS.find((m) => m.id === t.method)?.label || '', t.note || ''].map(q).join(','));
+        METHODS.find((m) => m.id === t.method)?.label || '', t.paid_by || '', t.note || ''].map(q).join(','));
     }
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
