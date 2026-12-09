@@ -2,6 +2,7 @@
 export const DEFAULT_CATEGORIES = [
   { name: 'מזון', kind: 'expense', icon: '🛒', color: '#4CB98F' },
   { name: 'מסעדות', kind: 'expense', icon: '🍔', color: '#F4A261' },
+  { name: 'אלכוהול', kind: 'expense', icon: '🍷', color: '#A23B5B' },
   { name: 'דלק ותחבורה', kind: 'expense', icon: '⛽', color: '#5B8DEF' },
   { name: 'דיור', kind: 'expense', icon: '🏠', color: '#E76F51' },
   { name: 'חשבונות', kind: 'expense', icon: '💡', color: '#E9B949' },

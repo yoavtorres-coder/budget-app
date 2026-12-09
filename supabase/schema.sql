@@ -71,20 +71,21 @@ create policy "members manage transactions" on public.transactions for all
 create or replace function public.seed_categories(w uuid)
 returns void language sql security definer set search_path = public as $$
   insert into public.categories (wallet_id, name, kind, icon, color, sort) values
-    (w, 'מזון',         'expense', '🛒', '#4CB98F', 0),
-    (w, 'מסעדות',       'expense', '🍔', '#F4A261', 1),
-    (w, 'דלק ותחבורה',  'expense', '⛽', '#5B8DEF', 2),
-    (w, 'דיור',         'expense', '🏠', '#E76F51', 3),
-    (w, 'חשבונות',      'expense', '💡', '#E9B949', 4),
-    (w, 'בילויים',      'expense', '🎉', '#B57EDC', 5),
-    (w, 'קניות',        'expense', '🛍️', '#EF7EB0', 6),
-    (w, 'בריאות',       'expense', '💊', '#3FB6D9', 7),
-    (w, 'מנויים',       'expense', '📱', '#7D8BA6', 8),
-    (w, 'אחר',          'expense', '📦', '#A3B18A', 9),
-    (w, 'משכורת',       'income',  '💼', '#2A9D8F', 10),
-    (w, 'bit / העברה',  'income',  '📲', '#5B8DEF', 11),
-    (w, 'מזומן',        'income',  '💵', '#7FB77E', 12),
-    (w, 'אחר',          'income',  '✨', '#B8A1E3', 13);
+    (w, 'מזון', 'expense', '🛒', '#4CB98F', 0),
+    (w, 'מסעדות', 'expense', '🍔', '#F4A261', 1),
+    (w, 'אלכוהול', 'expense', '🍷', '#A23B5B', 2),
+    (w, 'דלק ותחבורה', 'expense', '⛽', '#5B8DEF', 3),
+    (w, 'דיור', 'expense', '🏠', '#E76F51', 4),
+    (w, 'חשבונות', 'expense', '💡', '#E9B949', 5),
+    (w, 'בילויים', 'expense', '🎉', '#B57EDC', 6),
+    (w, 'קניות', 'expense', '🛍️', '#EF7EB0', 7),
+    (w, 'בריאות', 'expense', '💊', '#3FB6D9', 8),
+    (w, 'מנויים', 'expense', '📱', '#7D8BA6', 9),
+    (w, 'אחר', 'expense', '📦', '#A3B18A', 10),
+    (w, 'משכורת', 'income', '💼', '#2A9D8F', 11),
+    (w, 'bit / העברה', 'income', '📲', '#5B8DEF', 12),
+    (w, 'מזומן', 'income', '💵', '#7FB77E', 13),
+    (w, 'אחר', 'income', '✨', '#B8A1E3', 14);
 $$;
 revoke execute on function public.seed_categories(uuid) from public, anon, authenticated;
 
@@ -156,3 +157,10 @@ alter publication supabase_realtime add table public.transactions, public.catego
 
 -- ---------- עדכון: מי שילם על הוצאה בארנק משק הבית ----------
 alter table public.transactions add column if not exists paid_by text check (paid_by is null or char_length(paid_by) <= 30);
+
+-- ---------- עדכון: קטגוריית אלכוהול (אחרי מסעדות) בכל הארנקים הקיימים ----------
+update public.categories c set sort = sort + 1
+  where sort >= 2 and not exists (select 1 from public.categories x where x.wallet_id = c.wallet_id and x.name = 'אלכוהול');
+insert into public.categories (wallet_id, name, kind, icon, color, sort)
+  select w.id, 'אלכוהול', 'expense', '🍷', '#A23B5B', 2 from public.wallets w
+  where not exists (select 1 from public.categories x where x.wallet_id = w.id and x.name = 'אלכוהול');
